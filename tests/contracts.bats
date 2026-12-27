@@ -567,8 +567,9 @@ BASH
     fi
     install_clean_repo
     export INPUT_MEMORY_BUDGET="10240"
+    # Launch Bash directly so the probe itself doesn't reintroduce uutils env.
     cat > "$TEST_TMP/bin/ov" <<'BASH'
-#!/usr/bin/env bash
+#!/bin/bash
 case "$1" in
     --version) echo "ov version 0.10.0 (commit abc, built 2026-01-01T00:00:00Z)"; exit 0 ;;
     --check-version-bounds) exit 0 ;;
