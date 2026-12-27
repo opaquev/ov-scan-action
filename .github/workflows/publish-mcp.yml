@@ -1,0 +1,64 @@
+name: Publish OpaqueVault MCP listing
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-opaquevault-mcp
+  cancel-in-progress: false
+
+jobs:
+  publish-mcp:
+    if: github.repository == 'opaquev/ov-scan-action' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify the reviewed metadata and publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No checkout, repository scripts, package builds or user-supplied inputs.
+          curl --proto '=https' --fail --silent --show-error --max-time 30 \
+            "https://raw.githubusercontent.com/opaquev/ov-scan-action/${GITHUB_SHA}/.github/mcp/server.json" -o server.json
+          echo 'dc4eaa6178c033b70a9d5d875233ef8c13e194c5e29c0f64576a3a0814e2038a  server.json' | sha256sum --check --strict
+          curl --proto '=https' --fail --silent --show-error --location --max-time 60 \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.8.45/mcp-publisher_linux_amd64.tar.gz -o publisher.tar.gz
+          echo 'bc5788bfe84a5766eaed844a17116c12dc4ea1e90d840fa2fa723f7561d05a83  publisher.tar.gz' | sha256sum --check --strict
+          tar -xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher validate server.json
+
+      - name: Publish the listing with GitHub OIDC
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)"
+          if ! ./mcp-publisher login github-oidc >/dev/null 2>&1; then
+            echo '::error::Registry rejected GitHub Actions authentication.'
+            exit 1
+          fi
+          ./mcp-publisher publish --skip-existing server.json
+
+      - name: Verify the public record
+        shell: bash
+        run: |
+          set -euo pipefail
+          url='https://registry.modelcontextprotocol.io/v0.1/servers/io.github.opaquev%2Fopaquevault/versions/0.20.1'
+          for attempt in {1..8}; do
+            if curl --proto '=https' --fail --silent --show-error --max-time 10 "$url" -o result.json &&
+              jq -e --slurpfile expected server.json '
+                .server as $actual | $expected[0] as $want |
+                all($want | keys[]; $actual[.] == $want[.]) and
+                (($actual.packages // []) == []) and (($actual.remotes // []) == [])
+              ' result.json >/dev/null; then
+              echo "Verified $url"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo '::error::Check the public record before trying another publication.'
+          exit 1

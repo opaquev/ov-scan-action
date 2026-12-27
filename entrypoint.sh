@@ -640,8 +640,16 @@ fi
 
 set +e
 (
+    # Ubuntu 26.04's uutils can exhaust a tight address-space limit before
+    # the scanner starts. Prefer the system GNU pair for this bounded exec.
+    OV_SCAN_ENV="env"
+    OV_SCAN_TIMEOUT=("${OV_TIMEOUT[@]}")
+    if [ "$RUNNER_OS_VAL" = Linux ] && [ -x /usr/bin/gnuenv ] && [ -x /usr/bin/gnutimeout ]; then
+        OV_SCAN_ENV=/usr/bin/gnuenv
+        OV_SCAN_TIMEOUT=( /usr/bin/gnutimeout )
+    fi
     ulimit -v "$MEM_KB" 2>/dev/null || true  # macOS no-op silently
-    exec env -i \
+    exec "$OV_SCAN_ENV" -i \
         PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
         HOME="${HOME:-}" \
         RUNNER_TEMP="$RUNNER_TEMP" \
@@ -651,7 +659,7 @@ set +e
         OV_INPUT_BASELINE="$INPUT_BASELINE_FILE" \
         OV_INPUT_FAIL_ON="$INPUT_FAIL_ON" \
         ${TEST_FORWARD[@]+"${TEST_FORWARD[@]}"} \
-        "${OV_TIMEOUT[@]}" "$WALL_S" "$OV_BIN" scan "$INPUT_PATH" \
+        "${OV_SCAN_TIMEOUT[@]}" "$WALL_S" "$OV_BIN" scan "$INPUT_PATH" \
             ${BASELINE_ARGS[@]+"${BASELINE_ARGS[@]}"} \
             --fail-on "$INPUT_FAIL_ON" \
             --format json > "$SCAN_OUT"

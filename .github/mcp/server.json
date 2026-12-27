@@ -1,0 +1,8 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.opaquev/opaquevault",
+  "title": "OpaqueVault",
+  "description": "Run local commands with vault secrets. MCP responses omit secret values and command output.",
+  "version": "0.20.1",
+  "websiteUrl": "https://opaquevault.com/docs/mcp/overview/"
+}
