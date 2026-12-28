@@ -3,19 +3,19 @@
 [![smoke](https://github.com/opaquev/ov-scan-action-integration-test/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/opaquev/ov-scan-action-integration-test/actions/workflows/smoke.yml)
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-ov--scan-blue?logo=github)](https://github.com/marketplace/actions/ov-scan)
 
-GitHub Action that runs [`ov scan`](https://opaquevault.com/docs/scan) on your repository to find leaked secrets in the working tree and (optionally) in git history.
+Run [OpaqueVault secret scanning](https://opaquevault.com/docs/cli/scan/) on a checkout in GitHub Actions. Use the [quickstart](#quickstart) for pull requests or [triage a finding with a coding assistant](#triage-with-a-coding-assistant) without sharing raw logs.
 
-> ⚠️ **Official source**: [`opaquev`](https://github.com/opaquev) is the **only** official GitHub org for this action and for OpaqueVault. The similarly-named `github.com/opaquevault` org is an **unrelated, unaffiliated account** — never use actions or code from it. And **pin to a commit SHA, not a tag**: the Marketplace "Use this action" snippet suggests a `@v1.0.3`-style tag pin — replace it with the release's full 40-char commit SHA (see [Pin to SHA, not tag](#pin-to-sha-not-tag)). SHA pinning authenticates immutability, not origin, so check the org spelling is `opaquev` *before* you pin.
+> **Verify the publisher.** Use [`opaquev`](https://github.com/opaquev), the official GitHub organization for OpaqueVault. The similarly named `github.com/opaquevault` account is unrelated. Never install code from it. Check the owner before [pinning a full release commit SHA](#pin-to-sha-not-tag). A commit pin alone does not authenticate the publisher.
 
-> **Status: v1.0.3 shipped** — listed on the [GitHub Marketplace](https://github.com/marketplace/actions/ov-scan). Implementation lives in this repo; security model + 6-round pre-review history is documented under [`docs/threat-model.md`](docs/threat-model.md) and the upstream OV-239 plan doc.
+[GitHub Marketplace](https://github.com/marketplace/actions/ov-scan) · [Latest release](https://github.com/opaquev/ov-scan-action/releases/latest) · [Security model](docs/threat-model.md)
 
-> **Health**: the smoke badge above is the live status of the [`opaquev/ov-scan-action-integration-test`](https://github.com/opaquev/ov-scan-action-integration-test) smoke suite — runs daily against the published `@v1` tag AND an immutable release SHA pin (currently `v1.0.3`'s) on `ubuntu-latest` and `macos-latest`; `ubuntu-24.04-arm` runs the version-floor cells only (the scan cells stay excluded until a green arm validation run confirms the v1.0.2 `memory-budget` fix — [OV-256](https://linear.app/thehunterfoundry/issue/OV-256)). **If the smoke badge is red, do not integrate this action until smoke is green again.**
+> **Check smoke test freshness.** Open the [integration runs](https://github.com/opaquev/ov-scan-action-integration-test/actions/workflows/smoke.yml) and check the date, runner and revision tested. A badge can show an old result when scheduled tests are paused. **If smoke is red, do not integrate until it passes.** Verify your chosen pin on a disposable checkout before rollout.
 
 ## Why a separate action?
 
-`ov scan` is the same secret-detection engine that protects every OpaqueVault MCP tool result at runtime — same rules, same false-positive tuning, same engine. Running it in CI means a credential that would have been redacted at runtime is also caught at PR time, before it reaches a server.
+A pull request check can catch a credential before it lands on the default branch. Scanning has limits. A clean result covers the files and detectors that ran. If a real credential reached a commit, rotate it even after removing the literal.
 
-The action is a thin wrapper: it downloads a signed `ov` binary, verifies the signature against a vendored minisign + bundled trusted-keys file, and runs `ov scan` against the repository checkout. **No data leaves the runner unless the user explicitly opts in to vendor-API live verification (`--verify`) or rotation (`--fix --rotate`).**
+The Action downloads the scanner, verifies the signed release using the bundled trust material and scans on the runner. GitHub handles the checkout and workflow logs. Treat those logs as private and review the [security model](docs/threat-model.md) before accepting untrusted changes.
 
 ## Quickstart
 
@@ -61,6 +61,18 @@ For the `<40-char-sha>` pin value, copy the latest commit SHA from the [opaquev/
 | `baselined-count` | Number of findings suppressed by baseline. |
 | `verified-count` | Number of findings whose liveness was verified. |
 
+## Triage with a coding assistant
+
+First confirm the scan completed. A timeout, missing result or setup error leaves coverage unknown. The failure threshold can allow a passing check with findings.
+
+1. Start with the check outcome and counts. Keep raw CI logs, paths, snippets and credentials out of chat. An example request is “The scan completed with two new findings. Give me a rotation and cleanup checklist. Do not open files or logs.”
+2. For more detail, [verify the CLI](https://opaquevault.com/docs/security/verify/) and run `ov scan --format agent .` locally in the intended checkout. Check coverage before sharing a report. The Action and local scanner can differ in version, scope or baseline.
+3. Use `ov scan --format review .` privately to locate the finding. Rotate an exposed credential at its provider, replace the literal with a runtime reference and review earlier copies. Rescan the same scope and rerun the PR check.
+
+These are local CLI formats. The Action exposes the counts above. An assistant with terminal, repository or CI access may still read the original material. Restrict those permissions separately.
+
+[Try a synthetic rescan](https://opaquevault.com/tools/secret-scanner/#retest) · [Inspect agent report fields](https://opaquevault.com/docs/integrations/agent-scan/)
+
 ## Supported runners
 
 | Runner | Status | Notes |
@@ -69,7 +81,7 @@ For the `<40-char-sha>` pin value, copy the latest commit SHA from the [opaquev/
 | Linux ARM64 (linux_arm64) | ✅ supported | self-hosted ARM runners |
 | `macos-latest` / macos-14+ (darwin_arm64) | ✅ supported | |
 | `macos-13` (darwin_amd64, Intel) | ❌ **not supported** | jedisct1's signed minisign 0.12 macOS release is arm64-only Mach-O; we don't ship a self-built darwin_amd64 binary because it would weaken the supply-chain trust chain. macOS 13 is deprecated by GitHub anyway; migrate to `macos-14+` (arm64). |
-| `windows-latest` | ❌ not yet | tracked under [OV-245](https://linear.app/thehunterfoundry/issue/OV-245). |
+| `windows-latest` | ❌ not yet | Use a supported Linux or macOS runner. |
 
 ## ⚠️ Security model
 
@@ -124,7 +136,7 @@ Run the bats test suite locally to verify the action against your changes:
 ```bash
 git clone https://github.com/opaquev/ov-scan-action.git
 cd ov-scan-action
-bats tests/                                    # 75/75 expected pass on Linux + macos-arm64
+bats tests/
 ```
 
 For testing the action against a real workflow without going through `gh actions`, use [`act`](https://github.com/nektos/act) — but `act` doesn't set every `$GITHUB_*` env var the action requires. Use the included helper:
@@ -137,17 +149,16 @@ The helper sets sensible defaults for `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY`, 
 
 ## Roadmap
 
-- **v1.0** — Linux + macOS arm64. (This release.)
-- **Post-v1** — Windows runner support ([OV-245](https://linear.app/thehunterfoundry/issue/OV-245)).
-- **Post-v1** — `revoked-versions.txt` for CVE'd-but-still-signed binary defense ([OV-246](https://linear.app/thehunterfoundry/issue/OV-246)).
-- **Post-1.0 (deferred)** — PQC migration when sigstore/fulcio ML-DSA tooling stabilizes.
+- Windows runner support
+- A list of revoked binary versions
+- Post-quantum signing support as tooling matures
 
 ## Links
 
-- Main repo: https://github.com/huntrock17/opaquevault
-- Docs: https://opaquevault.com/docs
-- `ov scan` v1 design: [`docs/superpowers/specs/2026-05-02-ov-scan-v1-design.md`](https://github.com/huntrock17/opaquevault/blob/main/docs/superpowers/specs/2026-05-02-ov-scan-v1-design.md)
-- Plan + 6-round pre-review history: [`docs/superpowers/plans/2026-05-05-ov-scan-action-v1-impl.md`](https://github.com/huntrock17/opaquevault/blob/main/docs/superpowers/plans/2026-05-05-ov-scan-action-v1-impl.md)
+- [Official OpaqueVault organization](https://github.com/opaquev)
+- [GitHub Actions setup and baseline guidance](https://opaquevault.com/docs/integrations/github-actions/)
+- [Local scanner reference](https://opaquevault.com/docs/cli/scan/)
+- [Reproducible agent report comparison](https://opaquevault.com/research/ai-agent-secret-exposure/)
 
 ## License
 
@@ -171,7 +182,7 @@ The OpaqueVault `ov` core CLI (this action's payload) is also BSL 1.1, with a
 narrower Additional Use Grant. For plain-language guidance on what these
 licenses permit — including the relationship between this action's grant and
 the `ov` binary's grant — see the
-[OpaqueVault license guide](https://opaquevault.com/docs/license). The legal
+[OpaqueVault license guide](https://opaquevault.com/docs/license/). The legal
 authority is the LICENSE text itself (this repo's [LICENSE](LICENSE), and
 [opaquevault.com/LICENSE](https://opaquevault.com/LICENSE) for `ov`); the
 guide is a guide, not a substitute. The action does not act as a sub-licensor
